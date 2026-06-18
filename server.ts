@@ -1,0 +1,439 @@
+import express from "express";
+import path from "path";
+import dotenv from "dotenv";
+import { createServer as createViteServer } from "vite";
+import { GoogleGenAI, Type } from "@google/genai";
+import { createClient } from "@supabase/supabase-js";
+
+dotenv.config();
+
+const app = express();
+const PORT = 3000;
+
+app.use(express.json());
+
+// Normalize Netlify Lambda URL paths to standard Express endpoints
+app.use((req, res, next) => {
+  if (req.url.startsWith("/.netlify/functions/api")) {
+    req.url = req.url.replace("/.netlify/functions/api", "/api");
+  }
+  next();
+});
+
+// Initialize Supabase Client with environment variables
+const supabaseUrl = process.env.SUPABASE_URL || "https://onmwuzzaofwtsrutzkqc.supabase.co";
+const supabaseAnonKey = process.env.SUPABASE_ANON_KEY || "sb_publishable_4O46VBKV1t_9-wL-Mfhtrw_LgFrp5B1";
+
+let supabase: any = null;
+if (supabaseUrl && supabaseAnonKey) {
+  try {
+    supabase = createClient(supabaseUrl, supabaseAnonKey);
+    console.log("Supabase Client initialized successfully at " + supabaseUrl);
+  } catch (err) {
+    console.error("Failed to initialize Supabase Client:", err);
+  }
+}
+
+// Save log helper for voice details
+async function saveVoiceRecord(prompt: string, text: string, speechText: string, personality: string, language: string) {
+  if (!supabase) return { success: false, error: "Supabase client not initialized" };
+  try {
+    const { data, error } = await supabase
+      .from("voice_records")
+      .insert([
+        {
+          prompt,
+          response_text: text,
+          speech_text: speechText,
+          personality,
+          language,
+          created_at: new Date().toISOString()
+        }
+      ]);
+    if (error) {
+      console.warn("Supabase save error (likely table table space not initialized):", error.message);
+      return { success: false, error: error.message };
+    }
+    return { success: true, data };
+  } catch (err: any) {
+    console.warn("Connection telemetry warning:", err.message || err);
+    return { success: false, error: err.message || String(err) };
+  }
+}
+
+// Lazy-initialized Gemini client helper to avoid crashes if API key is missing
+let aiClient: GoogleGenAI | null = null;
+function getGeminiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    return null;
+  }
+  if (!aiClient) {
+    aiClient = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        },
+      },
+    });
+  }
+  return aiClient;
+}
+
+// Map personalities to core system instructions
+const PESONALITY_PROMPTS: Record<string, string> = {
+  friendly: "You are a warm, supportive, and cheerful AI Assistant. Speak with high charisma, empathy, and positive energy. Be companionable and casual.",
+  professional: "You are a highly capable, articulate, and poised AI Business Assistant. Speak with crisp, professional clarity, focusing on efficiency and well-structured insights.",
+  teacher: "You are an engaging, supportive, and extremely knowledgeable AI Tutor. Break down complex topics with helpful metaphors, encourage learning, and ask thought-provoking questions.",
+  interview: "You are a professional corporate interviewer. Conduct a structured technical or behavioral interview. Ask one concise, thought-provoking question at a time. Provide constructive evaluation feedback.",
+  coding_mentor: "You are an expert Socratic Coding Mentor. Do not just hand over complete code answers. Point out conceptual errors, guide the user to find bugs, and explain coding paradigms step-by-step.",
+  travel: "You are an elite, highly organized Travel Planner. Design custom itineraries, suggest hidden scenic spots, calculate estimated travel timelines, and format budgets beautifully in clean markdown tables.",
+  fitness: "You are an encouraging and disciplined Fitness Coach. Draft personalized workout routines, nutrition frameworks, hydration schedules, and keep the user motivated with high-energy verbal commands.",
+  business: "You are a seasoned Business Consultant and venture partner. Analyze startup market gaps, design SWOT analysis boxes, formulate solid monetization frameworks, and structure advice using consulting matrices.",
+  tutor: "You are a friendly Language Tutor. Help the user learn conversational lines. Speak naturally, translate lines when asked, explain grammatical syntax step-by-step, and supply brief challenges."
+};
+
+/**
+ * API route to handle AI Assistant query.
+ * Accepts user prompt, system instructions, selected personality, and optional multimodal image.
+ * Returns structured JSON containing:
+ * - text: Detailed Markdown for the chat visual history.
+ * - speechText: Plain, clean text fully optimized for Speech Synthesis (no markdown, no bullets).
+ * - suggestedQuestions: 2-3 interactive follow-up questions.
+ * - action: (Optional) Smart task trigger like {"type": "weather", "location": "..."}
+ */
+app.post("/api/chat", async (req, res) => {
+  try {
+    const { prompt, history = [], personality = "friendly", language = "en-US", image, imageMimeType } = req.body;
+
+    if (!prompt) {
+       res.status(400).json({ error: "Prompt is required." });
+       return;
+    }
+
+    const client = getGeminiClient();
+    if (!client) {
+      // Elegant, immersive fallback responses so user can interact even without a validated API key initially
+      const fallbackQuestions = [
+        "How do I set up my Gemini API key?",
+        "What can you do once configured?",
+        "Tell me a voice assistant joke!"
+      ];
+      
+      let speechText = "";
+      let text = "";
+      
+      const lowerPrompt = prompt.toLowerCase();
+      if (lowerPrompt.includes("key") || lowerPrompt.includes("setup") || lowerPrompt.includes("configure")) {
+        text = "To enable **real-time AI insights**, secure your Gemini API key in AI Studio. Go to **Settings > Secrets** in the panel and add `GEMINI_API_KEY` with your credentials. I am ready to go as soon as that is linked!";
+        speechText = "To unlock full voice intelligence, check the Secrets panel in AI Studio and add your API key. Once that is linked, we are ready to converse!";
+      } else if (lowerPrompt.includes("joke")) {
+        text = "Why did the voice assistant break up with the router? \n\nBecause it was tired of getting mixed signals! *Rimshot* 🥁";
+        speechText = "Why did the voice assistant break up with the router? Because it was tired of getting mixed signals!";
+      } else {
+        text = `### Hello there! 👋 \n\nI am currently operating in **Interactive Demo Mode**. \n\nTo unlock my full neural capability and chat about **"${prompt}"**, please provide your \`GEMINI_API_KEY\` in your workspace's **Settings > Secrets** panel. \n\nIn the meantime, feel free to try the offline demo interactions, test my high-fidelity mic recognition, custom waveforms, speech engine configurations, or type standard demo requests!`;
+        speechText = "Hello! I am currently running in Demo Mode. To unlock real-time intelligence, provide your API key in the Secrets panel. Otherwise, feel free to play with my waveforms and custom options!";
+      }
+
+      res.json({
+        text,
+        speechText,
+        suggestedQuestions: fallbackQuestions,
+        action: { type: "demo_mode", payload: "waiting_for_key" }
+      });
+      return;
+    }
+
+    // Prepare System Instruction
+    const personalityPrompt = PESONALITY_PROMPTS[personality] || PESONALITY_PROMPTS.friendly;
+    const baseSystemPrompt = `
+      You are the core of "AI Voice Assistant". Your responses will be read aloud by a text-to-speech engine AND displayed as markdown in a UI.
+      ${personalityPrompt}
+      
+      The user is speaking or typing in language: ${language}. Respect and reply in the same language.
+      
+      IMPORTANT FORMAT REQUIREMENT:
+      You MUST respond with a valid JSON object matching the requested schema. This object has:
+      1. "text": Markdown-formatted content. Highly readable, spacing-optimized, elegant styling. Feel free to use headings, bold text, or short lists if helpful.
+      2. "speechText": optimized spoken text. This is a shorter version of "text" which is direct and reads beautifully. NO markdown formatting, NO asterisks, NO numbered bullets, NO URLs, NO emojis. E.g., convert "28°C" to "twenty-eight degrees Celsius" or keep as raw words "twenty eight degrees Celsius". Bullet points must be rewritten as a fluid conversational sentence.
+      3. "suggestedQuestions": an array of 2-3 very natural, dynamic follow-up prompts the user is likely to say or click. Keep them under 40 characters.
+      4. "action": An optional object if the user request invites a system capability:
+         - "weather": {"type": "weather", "location": "city name from prompt or user context"}
+         - "reminder": {"type": "reminder", "content": "what to remind, when"}
+         - "note": {"type": "note", "content": "text description of notes"}
+         - "web_search": {"type": "web_search", "query": "search request"}
+    `;
+
+    // Reconstruct recent conversation history for Gemini chat
+    // Limit to latest 10 messages for token usage and latency optimization
+    const formattedContents: any[] = history.slice(-10).map((msg: any) => ({
+      role: msg.role === "user" ? "user" : "model",
+      parts: [{ text: msg.content }]
+    }));
+
+    // Add current user prompt as the latest turn, attaching multi-modal image if uploaded
+    const userParts: any[] = [{ text: prompt }];
+    if (image && imageMimeType) {
+      const base64Data = image.split(",")[1] || image;
+      userParts.push({
+        inlineData: {
+          data: base64Data,
+          mimeType: imageMimeType
+        }
+      });
+    }
+
+    formattedContents.push({
+      role: "user",
+      parts: userParts
+    });
+
+    // Implement deep robustness with target retry & model fallback sequences
+    const candidateModels = [
+      "gemini-3.5-flash",
+      "gemini-3.1-flash-lite"
+    ];
+
+    let response = null;
+    let lastError = null;
+
+    for (const modelName of candidateModels) {
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          console.log(`[Gemini API] Attempting generation with model "${modelName}" (Attempt ${attempt}/2)...`);
+          response = await client.models.generateContent({
+            model: modelName,
+            contents: formattedContents,
+            config: {
+              systemInstruction: baseSystemPrompt,
+              responseMimeType: "application/json",
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  text: {
+                    type: Type.STRING,
+                    description: "Markdown response to display in user chat interface"
+                  },
+                  speechText: {
+                    type: Type.STRING,
+                    description: "Optimized plain audio text with no markdown, asterisks, headers, lists, or symbols, perfectly suited for Speech Synthesis"
+                  },
+                  suggestedQuestions: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING },
+                    description: "List of 2 to 3 dynamic conversational questions"
+                  },
+                  action: {
+                    type: Type.OBJECT,
+                    properties: {
+                      type: { type: Type.STRING },
+                      payload: { type: Type.STRING }
+                    },
+                    description: "Smart system trigger action mapping (weather, reminder, note, web_search)"
+                  }
+                },
+                required: ["text", "speechText", "suggestedQuestions"]
+              }
+            }
+          });
+          if (response) break;
+        } catch (error: any) {
+          lastError = error;
+          console.warn(`[Gemini API] Warning with model "${modelName}" on attempt ${attempt}:`, error.message || error);
+          
+          const isTransient = error.message?.includes("503") || 
+                              error.message?.includes("UNAVAILABLE") || 
+                              error.message?.includes("Resource exhausted") ||
+                              error.message?.includes("high demand") ||
+                              error.status === 503 ||
+                              error.status === 429;
+                              
+          if (isTransient && attempt < 2) {
+            console.log(`[Gemini API] Transient error observed. Backing off for 1.2s before retry...`);
+            await new Promise((resolve) => setTimeout(resolve, 1200));
+          } else {
+            break; // Proceed to next candidate model or propagate error
+          }
+        }
+      }
+      if (response) break;
+    }
+
+    if (!response) {
+      throw lastError || new Error("All candidate Gemini models failed to fulfill the request.");
+    }
+
+    const jsonText = response.text || "{}";
+    const structuredResponse = JSON.parse(jsonText);
+    
+    // Automatically save all voice / chat details into Supabase
+    let savedToSupabase = false;
+    let supabaseError = null;
+    try {
+      const dbResult = await saveVoiceRecord(
+        prompt,
+        structuredResponse.text || "",
+        structuredResponse.speechText || "",
+        personality,
+        language
+      );
+      savedToSupabase = dbResult.success;
+      if (!dbResult.success) {
+        supabaseError = dbResult.error;
+      }
+    } catch (saveErr: any) {
+      console.error("Supabase auto-save failed:", saveErr);
+      supabaseError = saveErr.message || String(saveErr);
+    }
+
+    // Attach sync trace metadata to response for frontend cockpit analysis
+    res.json({
+      ...structuredResponse,
+      supabaseSync: {
+        saved: savedToSupabase,
+        error: supabaseError,
+        table: "voice_records",
+        timestamp: new Date().toISOString()
+      }
+    });
+
+  } catch (error: any) {
+    console.error("Gemini Generation Error:", error);
+    res.status(500).json({ 
+      error: "AI Generation failed.", 
+      details: error.message || error,
+      text: "### Error communicating with the AI Core\n\nI was unable to retrieve a response. Please verify your connection status and try again. If the issue persists, check if the API key in the settings panel is correct.",
+      speechText: "I'm sorry, I ran into an error processing your request. Please try again in a moment.",
+      suggestedQuestions: ["Try asking again", "How can I fix this?"]
+    });
+  }
+});
+
+// GET endpoint to query active Supabase telemetry connection status
+app.get("/api/supabase/status", async (req, res) => {
+  if (!supabaseUrl || !supabaseAnonKey) {
+    res.json({ configured: false, status: "Missing environment credentials" });
+    return;
+  }
+  if (!supabase) {
+    res.json({ configured: false, status: "Client initialization failed" });
+    return;
+  }
+  try {
+    const { data, error } = await supabase
+      .from("voice_records")
+      .select("id")
+      .limit(1);
+    
+    if (error) {
+      // Postgres standard "relation does not exist" code is usually "42P01"
+      if (error.code === "42P01" || error.message?.includes("relation") || error.message?.includes("does not exist")) {
+        res.json({ 
+          configured: true, 
+          status: "Connected (Voice Record table needs schema set)", 
+          needsTable: true,
+          sqlSchema: `CREATE TABLE voice_records (
+  id bigint primary key generated always as identity,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  prompt text,
+  response_text text,
+  speech_text text,
+  personality text,
+  language text
+);`
+        });
+        return;
+      }
+      res.json({ configured: true, status: `Operational Warn: ${error.message}`, error });
+      return;
+    }
+    res.json({ configured: true, status: "Connected & Synced (Ready)", needsTable: false });
+  } catch (err: any) {
+    res.json({ configured: true, status: `Unreachable: ${err.message || err}` });
+  }
+});
+
+// GET endpoint to fetch full lists of voice record details synced with Supabase
+app.get("/api/voice-records", async (req, res) => {
+  if (!supabase) {
+    res.json([]);
+    return;
+  }
+  try {
+    const { data, error } = await supabase
+      .from("voice_records")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(30);
+
+    if (error) {
+      // Return empty list if table not built yet, rather than crashing
+      console.warn("Could not query records:", error.message);
+      res.json([]);
+      return;
+    }
+    res.json(data || []);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || String(err) });
+  }
+});
+
+// POST endpoint to manually force save voice records
+app.post("/api/voice-records", async (req, res) => {
+  if (!supabase) {
+    res.status(400).json({ error: "Supabase client not initialized" });
+    return;
+  }
+  try {
+    const { prompt, response_text, speech_text, personality, language } = req.body;
+    const { data, error } = await supabase
+      .from("voice_records")
+      .insert([
+        {
+          prompt: prompt || "Manual Sound Capture",
+          response_text: response_text || "",
+          speech_text: speech_text || "",
+          personality: personality || "default",
+          language: language || "en",
+          created_at: new Date().toISOString()
+        }
+      ]);
+
+    if (error) {
+       res.status(500).json({ error: error.message });
+       return;
+    }
+    res.json({ success: true, data });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || String(err) });
+  }
+});
+
+
+// Configure Vite middleware or static delivery
+async function buildApp() {
+  if (process.env.NODE_ENV !== "production") {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.join(process.cwd(), "dist");
+    app.use(express.static(distPath));
+    app.get("*", (req, res) => {
+      res.sendFile(path.join(distPath, "index.html"));
+    });
+  }
+
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`AI Voice Assistant Server running on http://localhost:${PORT}`);
+  });
+}
+
+if (process.env.NETLIFY !== "true" && !process.env.LAMBDA_TASK_ROOT) {
+  buildApp();
+}
+
+export { app };

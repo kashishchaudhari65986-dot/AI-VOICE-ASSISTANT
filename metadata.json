@@ -1,0 +1,6 @@
+{
+  "name": "AI Voice Assistant",
+  "description": "A dark, futuristic, and highly responsive AI Voice Assistant utilizing rich multi-modal conversations via voice and text.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

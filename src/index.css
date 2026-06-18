@@ -1,0 +1,134 @@
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Outfit", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer utilities {
+  /* Neon and Glassmorphism Helpers */
+  .glass-card {
+    background: rgba(10, 15, 30, 0.7);
+    backdrop-filter: blur(16px) saturate(180%);
+    -webkit-backdrop-filter: blur(16px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .glass-panel {
+    background: rgba(13, 20, 40, 0.4);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+  }
+
+  .glass-input {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .glass-input:focus {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(6, 182, 212, 0.5); /* Cyan */
+    box-shadow: 0 0 15px rgba(6, 182, 212, 0.15);
+  }
+
+  .neon-glow-cyan {
+    box-shadow: 0 0 25px rgba(6, 182, 212, 0.4);
+  }
+
+  .neon-glow-purple {
+    box-shadow: 0 0 25px rgba(168, 85, 247, 0.4);
+  }
+
+  .neon-text-cyan {
+    text-shadow: 0 0 10px rgba(6, 182, 212, 0.6);
+  }
+
+  .neon-text-purple {
+    text-shadow: 0 0 10px rgba(168, 85, 247, 0.6);
+  }
+}
+
+/* Keyframe Custom Animations representing floating soundwaves and intelligence aura */
+@keyframes mesh-orbit {
+  0% {
+    transform: translate(0px, 0px) scale(1);
+  }
+  33% {
+    transform: translate(30px, -50px) scale(1.1);
+  }
+  66% {
+    transform: translate(-20px, 20px) scale(0.95);
+  }
+  100% {
+    transform: translate(0px, 0px) scale(1);
+  }
+}
+
+@keyframes voice-pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.35;
+  }
+  50% {
+    transform: scale(1.15);
+    opacity: 0.75;
+  }
+}
+
+@keyframes wave-dance {
+  0%, 100% {
+    transform: scaleY(0.15);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+/* Custom class triggers for animations */
+.animate-mesh-1 {
+  animation: mesh-orbit 20s infinite ease-in-out;
+}
+
+.animate-mesh-2 {
+  animation: mesh-orbit 25s infinite ease-in-out reverse;
+}
+
+.animate-pulse-slow {
+  animation: voice-pulse 4s infinite ease-in-out;
+}
+
+.animate-wave-bar {
+  animation: wave-dance var(--wave-duration, 1.2s) infinite ease-in-out;
+  animation-delay: var(--wave-delay, 0s);
+  transform-origin: center;
+}
+
+/* Interactive custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(10, 15, 30, 0.3);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+/* Global resets for pure futuristic dark view */
+body {
+  background-color: #030712;
+  color: #f3f4f6;
+  font-family: "Outfit", sans-serif;
+  overflow-x: hidden;
+  scroll-behavior: smooth;
+}
