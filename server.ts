@@ -300,12 +300,27 @@ app.post("/api/chat", async (req, res) => {
 
   } catch (error: any) {
     console.error("Gemini Generation Error:", error);
-    res.status(500).json({ 
-      error: "AI Generation failed.", 
-      details: error.message || error,
-      text: "### Error communicating with the AI Core\n\nI was unable to retrieve a response. Please verify your connection status and try again. If the issue persists, check if the API key in the settings panel is correct.",
-      speechText: "I'm sorry, I ran into an error processing your request. Please try again in a moment.",
-      suggestedQuestions: ["Try asking again", "How can I fix this?"]
+    
+    // Fallback info text custom crafted based on the specific error signature (e.g. 503 high demand)
+    const errorMsg = error.message || String(error);
+    let errorDetail = "";
+    if (errorMsg.includes("503") || errorMsg.includes("UNAVAILABLE") || errorMsg.includes("high demand") || errorMsg.includes("temporary")) {
+      errorDetail = "The Gemini Service is currently experiencing **extremely high demand** from other workspaces. These service spikes are usually temporary and resolve in a few seconds.";
+    } else if (errorMsg.includes("API_KEY_INVALID") || errorMsg.includes("API key not valid") || errorMsg.includes("Key not found")) {
+      errorDetail = "Your `GEMINI_API_KEY` was found, but the model has rejected it as **invalid or unverified**. Please re-check the key values in your settings tab.";
+    } else if (errorMsg.includes("Quota") || errorMsg.includes("429") || errorMsg.includes("limit")) {
+      errorDetail = "This model is currently rate-limited or the workspace quota was fully exhausted.";
+    } else {
+      errorDetail = "An unexpected error occurred while communicating with the model service.";
+    }
+
+    res.json({ 
+      error: "AI Generation warning safely recovered", 
+      details: errorMsg,
+      text: `### ⚠️ AI Processing Notice\n\nI was unable to retrieve a response from the direct AI Core at this instant due to a system notification:\n\n> **${errorMsg}**\n\n**Reason:** ${errorDetail}\n\n**What you can do:**\n1. ⏱️ **Wait and Retry:** Simply ask your question again in 2 to 5 seconds as network demand spikes clear very quickly.\n2. 🔑 **Check Settings:** Go to **Settings > Secrets** in the top-right navbar menu and ensure you configured a valid \`GEMINI_API_KEY\` if you uploaded a custom key.\n3. 🛰️ **Use Offline Features:** In the meantime, you can explore the Lo-fi sound generation, speech synthesis voice settings, biometric simulations, and interactive databases under the other tabs!`,
+      speechText: "I am sorry, the AI core is temporarily experiencing high congestion or could not load. Please ask again in a moment or test my other tabs.",
+      suggestedQuestions: ["Can you say that again?", "How do I check my API Key?"],
+      action: null
     });
   }
 });
