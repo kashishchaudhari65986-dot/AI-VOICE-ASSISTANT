@@ -132,7 +132,10 @@ export default function CoreDashboard({
   speech_text text,
   personality text,
   language text
-);`;
+);
+
+-- Turn off Row Level Security (easiest for prototype / demo apps)
+ALTER TABLE voice_records DISABLE ROW LEVEL SECURITY;`;
     try {
       navigator.clipboard.writeText(sql);
       setSqlCopied(true);
@@ -1266,7 +1269,10 @@ export default function CoreDashboard({
   speech_text text,
   personality text,
   language text
-);`}
+);
+
+-- Easiest fix: Disable Row Level Security (RLS) in development
+ALTER TABLE voice_records DISABLE ROW LEVEL SECURITY;`}
                     </pre>
 
                     <button

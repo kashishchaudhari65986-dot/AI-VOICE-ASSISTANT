@@ -137,8 +137,8 @@ export default function AIAvatar({ state, theme, mood }: AIAvatarProps) {
                 {state === "speaking" ? (
                   <g className="flex gap-1">
                     <line x1="2" y1="0" x2="2" y2="10" stroke="#10b981" strokeWidth="2.5" className="animate-pulse" />
-                    <line x1="7" y1="-3" x2="7" y2="13" stroke="#10b981" strokeWidth="2.5" className="animate-pulse" style={{ animationDelay: "0.1s" }} />
-                    <line x1="12" y1="0" x2="12" y2="10" stroke="#10b981" strokeWidth="2.5" className="animate-pulse" style={{ animationDelay: "0.2s" }} />
+                    <line x1="7" y1="-3" x2="7" y2="13" stroke="#10b981" strokeWidth="2.5" style={{ animationName: "pulse", animationDuration: "2s", animationIterationCount: "infinite", animationTimingFunction: "cubic-bezier(0.4, 0, 0.6, 1)", animationDelay: "0.1s" }} />
+                    <line x1="12" y1="0" x2="12" y2="10" stroke="#10b981" strokeWidth="2.5" style={{ animationName: "pulse", animationDuration: "2s", animationIterationCount: "infinite", animationTimingFunction: "cubic-bezier(0.4, 0, 0.6, 1)", animationDelay: "0.2s" }} />
                   </g>
                 ) : (
                   <line x1="1" y1="5" x2="15" y2="5" stroke="#4b5563" strokeWidth="2.5" strokeLinecap="round" />

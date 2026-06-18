@@ -22,13 +22,14 @@ app.use((req, res, next) => {
 
 // Initialize Supabase Client with environment variables
 const supabaseUrl = process.env.SUPABASE_URL || "https://onmwuzzaofwtsrutzkqc.supabase.co";
-const supabaseAnonKey = process.env.SUPABASE_ANON_KEY || "sb_publishable_4O46VBKV1t_9-wL-Mfhtrw_LgFrp5B1";
+// Prefer Superuser / Service Role key if provided to bypass RLS policies on insertion, fallback to anon key
+const supabaseActiveKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_ANON_KEY || "sb_publishable_4O46VBKV1t_9-wL-Mfhtrw_LgFrp5B1";
 
 let supabase: any = null;
-if (supabaseUrl && supabaseAnonKey) {
+if (supabaseUrl && supabaseActiveKey) {
   try {
-    supabase = createClient(supabaseUrl, supabaseAnonKey);
-    console.log("Supabase Client initialized successfully at " + supabaseUrl);
+    supabase = createClient(supabaseUrl, supabaseActiveKey);
+    console.log("Supabase Client initialized successfully. Using key role: " + (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY ? "Service Role Admin" : "Public Client"));
   } catch (err) {
     console.error("Failed to initialize Supabase Client:", err);
   }
@@ -327,7 +328,7 @@ app.post("/api/chat", async (req, res) => {
 
 // GET endpoint to query active Supabase telemetry connection status
 app.get("/api/supabase/status", async (req, res) => {
-  if (!supabaseUrl || !supabaseAnonKey) {
+  if (!supabaseUrl || !supabaseActiveKey) {
     res.json({ configured: false, status: "Missing environment credentials" });
     return;
   }
@@ -356,7 +357,10 @@ app.get("/api/supabase/status", async (req, res) => {
   speech_text text,
   personality text,
   language text
-);`
+);
+
+-- Easiest fix: Disable Row Level Security in development
+ALTER TABLE voice_records DISABLE ROW LEVEL SECURITY;`
         });
         return;
       }

@@ -105,7 +105,10 @@ export default function WaveformOverlay({ state, isMuted }: WaveformOverlayProps
                   className={`w-1 rounded-full transition-colors duration-300 ${color} ${scale}`}
                   style={{
                     height: state === "speaking" ? "2.5rem" : state === "listening" ? "2rem" : "1rem",
-                    animation: `wave-dance ${speed} infinite ease-in-out`,
+                    animationName: "wave-dance",
+                    animationDuration: speed,
+                    animationIterationCount: "infinite",
+                    animationTimingFunction: "ease-in-out",
                     animationDelay: bar.delay,
                   }}
                 />
