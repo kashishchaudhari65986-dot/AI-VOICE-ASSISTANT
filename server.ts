@@ -67,9 +67,12 @@ let aiClient: GoogleGenAI | null = null;
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
+    console.warn("[Gemini Config] GEMINI_API_KEY environment variable is NOT detected in process.env.");
     return null;
   }
   if (!aiClient) {
+    const obscuredKey = apiKey.substring(0, 5) + "..." + apiKey.substring(apiKey.length - 4);
+    console.log(`[Gemini Config] GEMINI_API_KEY loaded successfully. Key length: ${apiKey.length}. Format: ${obscuredKey}`);
     aiClient = new GoogleGenAI({
       apiKey,
       httpOptions: {
@@ -192,17 +195,18 @@ app.post("/api/chat", async (req, res) => {
 
     // Implement deep robustness with target retry & model fallback sequences
     const candidateModels = [
-      "gemini-3.5-flash",
-      "gemini-3.1-flash-lite"
+      "gemini-3.1-flash-lite", // Extremely stable, active, and fast (under 1s)
+      "gemini-flash-latest",
+      "gemini-3.5-flash"
     ];
 
     let response = null;
     let lastError = null;
 
     for (const modelName of candidateModels) {
-      for (let attempt = 1; attempt <= 2; attempt++) {
+      for (let attempt = 1; attempt <= 3; attempt++) {
         try {
-          console.log(`[Gemini API] Attempting generation with model "${modelName}" (Attempt ${attempt}/2)...`);
+          console.log(`[Gemini API] Attempting generation with model "${modelName}" (Attempt ${attempt}/3)...`);
           response = await client.models.generateContent({
             model: modelName,
             contents: formattedContents,
@@ -250,11 +254,12 @@ app.post("/api/chat", async (req, res) => {
                               error.status === 503 ||
                               error.status === 429;
                               
-          if (isTransient && attempt < 2) {
-            console.log(`[Gemini API] Transient error observed. Backing off for 1.2s before retry...`);
-            await new Promise((resolve) => setTimeout(resolve, 1200));
+          if (isTransient && attempt < 3) {
+            const delay = Math.min(4500, 1000 * Math.pow(1.5, attempt) + Math.random() * 500);
+            console.log(`[Gemini API] Transient error observed. Backing off for ${(delay / 1000).toFixed(2)}s before retry...`);
+            await new Promise((resolve) => setTimeout(resolve, delay));
           } else {
-            break; // Proceed to next candidate model or propagate error
+            break; // Proceed to next candidate model or execute fallback logic
           }
         }
       }
