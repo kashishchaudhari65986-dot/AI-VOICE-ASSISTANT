@@ -369,11 +369,17 @@ export default function App() {
 
     try {
       // Connect to full-stack secure API endpoint
+      const clientApiKey = (((import.meta as any).env?.VITE_GEMINI_API_KEY) || "") as string;
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json"
+      };
+      if (clientApiKey) {
+        headers["x-gemini-api-key"] = clientApiKey;
+      }
+
       const response = await fetch("/api/chat", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
+        headers,
         body: JSON.stringify({
           prompt: trimmed,
           history: historyPayload,

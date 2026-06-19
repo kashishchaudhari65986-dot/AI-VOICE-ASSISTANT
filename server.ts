@@ -63,15 +63,18 @@ async function saveVoiceRecord(prompt: string, text: string, speechText: string,
 
 // Lazy-initialized Gemini client helper to avoid crashes if API key is missing
 let aiClient: GoogleGenAI | null = null;
-function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY;
+let currentApiKey: string | null = null;
+
+function getGeminiClient(customApiKey?: string): GoogleGenAI | null {
+  const apiKey = customApiKey || process.env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    console.warn("[Gemini Config] GEMINI_API_KEY environment variable is NOT detected in process.env.");
+    console.warn("[Gemini Config] No valid GEMINI_API_KEY or VITE_GEMINI_API_KEY environment variable detected.");
     return null;
   }
-  if (!aiClient) {
-    const obscuredKey = apiKey.substring(0, 5) + "..." + apiKey.substring(apiKey.length - 4);
-    console.log(`[Gemini Config] GEMINI_API_KEY loaded successfully. Key length: ${apiKey.length}. Format: ${obscuredKey}`);
+  if (!aiClient || currentApiKey !== apiKey) {
+    const obscuredKey = apiKey.substring(0, Math.min(5, apiKey.length)) + "..." + apiKey.substring(Math.max(0, apiKey.length - 4));
+    console.log(`[Gemini Config] Gemini Client initialized. Key length: ${apiKey.length}. Format: ${obscuredKey}`);
+    currentApiKey = apiKey;
     aiClient = new GoogleGenAI({
       apiKey,
       httpOptions: {
@@ -115,7 +118,8 @@ app.post("/api/chat", async (req, res) => {
        return;
     }
 
-    const client = getGeminiClient();
+    const clientApiKey = (req.headers["x-gemini-api-key"] || req.headers["x-api-key"]) as string | undefined;
+    const client = getGeminiClient(clientApiKey);
     if (!client) {
       // Elegant, immersive fallback responses so user can interact even without a validated API key initially
       const fallbackQuestions = [
