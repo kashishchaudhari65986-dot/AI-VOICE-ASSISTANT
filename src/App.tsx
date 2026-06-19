@@ -389,7 +389,18 @@ export default function App() {
       setUploadedImageMime(null);
 
       if (!response.ok) {
-        throw new Error(`Critical AI response error. Status: ${response.status}`);
+        let serverErrorMsg = "";
+        try {
+          const errorData = await response.json();
+          serverErrorMsg = errorData.error || errorData.message || JSON.stringify(errorData);
+        } catch {
+          try {
+            serverErrorMsg = await response.text();
+          } catch {
+            serverErrorMsg = `Status code: ${response.status}`;
+          }
+        }
+        throw new Error(serverErrorMsg || `Status: ${response.status}`);
       }
 
       const data = await response.json();
@@ -437,7 +448,7 @@ export default function App() {
       setMessages(prev => [...prev, {
         id: errId,
         role: "assistant",
-        content: "### System Connection Error\n\nI was unable to retrieve a neural response. Please verify your internet connection, or configure your valid `GEMINI_API_KEY` in the Settings tab.",
+        content: `### System Connection Error\n\nI was unable to retrieve a neural response.\n\n**Details**: ${e.message || "Unknown Connection Failure"}\n\nPlease verify your internet connection, or configure your valid \`GEMINI_API_KEY\` in the Settings tab.`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       }]);
     }
