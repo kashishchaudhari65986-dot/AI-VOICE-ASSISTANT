@@ -437,7 +437,10 @@ app.post("/api/voice-records", async (req, res) => {
 // Configure Vite middleware or static delivery
 async function buildApp() {
   if (process.env.NODE_ENV !== "production") {
-    const { createServer: createViteServer } = await import("vite");
+    // Separate Vite loading using a variable path to completely prevent esbuild
+    // from statically bundling and loading Vite's dev-server code in production environments.
+    const viteModuleName = "vite";
+    const { createServer: createViteServer } = await import(viteModuleName);
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
