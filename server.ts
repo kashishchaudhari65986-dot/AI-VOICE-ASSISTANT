@@ -30,7 +30,9 @@ const RATE_LIMIT = 20;
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 app.use("/api/chat", (req, res, next) => {
   const now = Date.now();
-  const key = req.ip || req.socket.remoteAddress || "unknown";
+  // Netlify supplies this platform-controlled client IP header; otherwise use Express IP.
+  const netlifyIp = req.headers["x-nf-client-connection-ip"];
+  const key = (typeof netlifyIp === "string" && netlifyIp.trim()) || req.ip || req.socket.remoteAddress || "unknown";
   let bucket = rateBuckets.get(key);
   if (!bucket || bucket.resetAt <= now) {
     bucket = { count: 0, resetAt: now + RATE_WINDOW_MS };
@@ -146,11 +148,16 @@ app.post("/api/chat", async (req, res) => {
         res.status(400).json({ error: "Image must be a JPEG, PNG, or WebP file under 4 MB." });
         return;
       }
-      const dataUrlMatch = image.match(/^data:(image\\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/);
+      const dataUrlMatch = image.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/);
       const rawBase64 = dataUrlMatch ? dataUrlMatch[2] : image;
       const declaredType = dataUrlMatch ? dataUrlMatch[1] : imageMimeType;
+      const imageBytes = Buffer.from(rawBase64, "base64");
+      const hasValidSignature =
+        (imageMimeType === "image/jpeg" && imageBytes.length >= 3 && imageBytes[0] === 0xff && imageBytes[1] === 0xd8 && imageBytes[2] === 0xff) ||
+        (imageMimeType === "image/png" && imageBytes.length >= 8 && imageBytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) ||
+        (imageMimeType === "image/webp" && imageBytes.length >= 12 && imageBytes.toString("ascii", 0, 4) === "RIFF" && imageBytes.toString("ascii", 8, 12) === "WEBP");
       if (declaredType !== imageMimeType || !/^[A-Za-z0-9+/]+={0,2}$/.test(rawBase64) ||
-          rawBase64.length % 4 !== 0 || Buffer.from(rawBase64, "base64").length > 4 * 1024 * 1024) {
+          rawBase64.length % 4 !== 0 || imageBytes.length > 4 * 1024 * 1024 || !hasValidSignature) {
         res.status(400).json({ error: "Image data is invalid or exceeds the 4 MB limit." });
         return;
       }
