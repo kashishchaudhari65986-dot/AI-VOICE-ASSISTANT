@@ -23,13 +23,13 @@ app.use((req, res, next) => {
 const supabaseUrl = process.env.SUPABASE_URL;
 // Supabase credentials must be provided explicitly through server-side environment variables.
 // Never hard-code a project URL or key, and never expose a service-role key to the browser.
-const supabaseActiveKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
+const supabaseActiveKey = process.env.SUPABASE_ANON_KEY;
 
 let supabase: any = null;
 if (supabaseUrl && supabaseActiveKey) {
   try {
     supabase = createClient(supabaseUrl, supabaseActiveKey);
-    console.log("Supabase Client initialized successfully. Using key role: " + (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY ? "Service Role Admin" : "Public Client"));
+    console.log("Supabase public client initialized successfully.");
   } catch (err) {
     console.error("Failed to initialize Supabase Client:", err);
   }
@@ -378,17 +378,18 @@ app.get("/api/supabase/status", async (req, res) => {
   language text
 );
 
--- Easiest fix: Disable Row Level Security in development
-ALTER TABLE voice_records DISABLE ROW LEVEL SECURITY;`
+-- Keep Row Level Security enabled. Add narrowly scoped policies only after
+-- deciding who is allowed to read and write these records.
+ALTER TABLE voice_records ENABLE ROW LEVEL SECURITY;`
         });
         return;
       }
-      res.json({ configured: true, status: `Operational Warn: ${error.message}`, error });
+      res.status(503).json({ configured: true, status: "Supabase query failed. Check server configuration and database policies." });
       return;
     }
     res.json({ configured: true, status: "Connected & Synced (Ready)", needsTable: false });
   } catch (err: any) {
-    res.json({ configured: true, status: `Unreachable: ${err.message || err}` });
+    res.status(503).json({ configured: true, status: "Supabase is temporarily unreachable." });
   }
 });
 
