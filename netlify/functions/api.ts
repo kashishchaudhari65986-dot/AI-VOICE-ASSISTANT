@@ -1,8 +1,8 @@
 import serverless from "serverless-http";
 import { app } from "../../server";
 
-// Netlify enforces this limit at the edge before invoking the function.
-// The aggregation is per visitor IP and domain, shared across function instances.
+// Netlify applies this limit at the edge before invoking the function.
+// It is shared across function instances and groups traffic by visitor IP + site.
 export const config = {
   path: "/api/*",
   rateLimit: {
