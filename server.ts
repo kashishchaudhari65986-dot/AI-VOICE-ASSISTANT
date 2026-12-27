@@ -28,7 +28,9 @@ app.use(express.json({ limit: "6mb" }));
 const RATE_WINDOW_MS = 15 * 60 * 1000;
 const RATE_LIMIT = 20;
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
-app.use("/api/chat", (req, res, next) => {
+app.use((req, res, next) => {
+  const normalizedPath = req.path.replace("/.netlify/functions/api", "/api");
+  if (req.method !== "POST" || normalizedPath !== "/api/chat") return next();
   const now = Date.now();
   // Netlify supplies this platform-controlled client IP header; otherwise use Express IP.
   const netlifyIp = req.headers["x-nf-client-connection-ip"];
