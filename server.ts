@@ -29,6 +29,9 @@ const RATE_WINDOW_MS = 15 * 60 * 1000;
 const RATE_LIMIT = 20;
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 app.use((req, res, next) => {
+  // Netlify enforces the shared edge limit in netlify/functions/api.ts.
+  // Keep this in-memory limiter only as a local/non-Netlify development fallback.
+  if (process.env.NETLIFY === "true") return next();
   const normalizedPath = req.path.replace("/.netlify/functions/api", "/api");
   if (req.method !== "POST" || normalizedPath !== "/api/chat") return next();
   const now = Date.now();
