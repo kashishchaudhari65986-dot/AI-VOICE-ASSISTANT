@@ -9,7 +9,7 @@ dotenv.config();
 const app = express();
 const PORT = 3000;
 
-app.use(express.json());
+app.use(express.json({ limit: "8mb" }));
 
 // Normalize Netlify Lambda URL paths to standard Express endpoints
 app.use((req, res, next) => {
@@ -20,9 +20,10 @@ app.use((req, res, next) => {
 });
 
 // Initialize Supabase Client with environment variables
-const supabaseUrl = process.env.SUPABASE_URL || "https://onmwuzzaofwtsrutzkqc.supabase.co";
-// Prefer Superuser / Service Role key if provided to bypass RLS policies on insertion, fallback to anon key
-const supabaseActiveKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_ANON_KEY || "sb_publishable_4O46VBKV1t_9-wL-Mfhtrw_LgFrp5B1";
+const supabaseUrl = process.env.SUPABASE_URL;
+// Supabase credentials must be provided explicitly through server-side environment variables.
+// Never hard-code a project URL or key, and never expose a service-role key to the browser.
+const supabaseActiveKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
 
 let supabase: any = null;
 if (supabaseUrl && supabaseActiveKey) {
@@ -65,15 +66,16 @@ async function saveVoiceRecord(prompt: string, text: string, speechText: string,
 let aiClient: GoogleGenAI | null = null;
 let currentApiKey: string | null = null;
 
-function getGeminiClient(customApiKey?: string): GoogleGenAI | null {
-  const apiKey = customApiKey || process.env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY;
+function getGeminiClient(): GoogleGenAI | null {
+  // Private API credentials are read only from the server environment.
+  // Do not use VITE_* variables: those may be bundled into browser code.
+  const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    console.warn("[Gemini Config] No valid GEMINI_API_KEY or VITE_GEMINI_API_KEY environment variable detected.");
+    console.warn("[Gemini Config] GEMINI_API_KEY is not configured in the server environment.");
     return null;
   }
   if (!aiClient || currentApiKey !== apiKey) {
-    const obscuredKey = apiKey.substring(0, Math.min(5, apiKey.length)) + "..." + apiKey.substring(Math.max(0, apiKey.length - 4));
-    console.log(`[Gemini Config] Gemini Client initialized. Key length: ${apiKey.length}. Format: ${obscuredKey}`);
+    console.log("[Gemini Config] Gemini server client initialized.");
     currentApiKey = apiKey;
     aiClient = new GoogleGenAI({
       apiKey,
@@ -111,15 +113,24 @@ const PESONALITY_PROMPTS: Record<string, string> = {
  */
 app.post("/api/chat", async (req, res) => {
   try {
-    const { prompt, history = [], personality = "friendly", language = "en-US", image, imageMimeType } = req.body;
+    const { prompt, history = [], personality = "friendly", language = "en-US", image, imageMimeType } = req.body ?? {};
 
-    if (!prompt) {
-       res.status(400).json({ error: "Prompt is required." });
+    if (typeof prompt !== "string" || !prompt.trim()) {
+       res.status(400).json({ error: "A non-empty prompt is required." });
+       return;
+    }
+    if (prompt.length > 12000) {
+       res.status(413).json({ error: "Prompt is too long. Please keep it under 12,000 characters." });
+       return;
+    }
+    if (!Array.isArray(history) || history.length > 50 || history.some((item: any) =>
+      !item || typeof item.content !== "string" || !["user", "assistant", "model"].includes(item.role)
+    )) {
+       res.status(400).json({ error: "Conversation history is invalid." });
        return;
     }
 
-    const clientApiKey = (req.headers["x-gemini-api-key"] || req.headers["x-api-key"]) as string | undefined;
-    const client = getGeminiClient(clientApiKey);
+    const client = getGeminiClient();
     if (!client) {
       // Elegant, immersive fallback responses so user can interact even without a validated API key initially
       const fallbackQuestions = [
