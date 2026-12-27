@@ -7,6 +7,16 @@
   node_bundler = "esbuild"
   external_node_modules = ["vite"]
 
+# Browser security headers for every published route.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+    Permissions-Policy = "microphone=(self), camera=(), geolocation=(), payment=()"
+
 [[redirects]]
   from = "/api/*"
   to = "/.netlify/functions/api/:splat"
