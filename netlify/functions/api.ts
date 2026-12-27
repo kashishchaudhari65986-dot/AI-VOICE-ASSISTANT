@@ -4,8 +4,7 @@ import { app } from "../../server";
 // Netlify applies this limit at the edge before invoking the function.
 // The counter is shared across function instances and grouped by visitor IP + site.
 export const config = {
-  path: "/api/*",
-  method: ["POST"],
+  path: "/api/chat",
   rateLimit: {
     windowLimit: 20,
     windowSize: 60,
