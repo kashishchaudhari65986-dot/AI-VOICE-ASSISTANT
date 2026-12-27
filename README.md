@@ -10,7 +10,7 @@ A browser-based AI voice assistant built with React, TypeScript, Express, and Go
 - **Language settings:** Includes English, Spanish, French, German, Japanese, and Hindi recognition settings.
 - **Optional image prompts:** Attach an image to a conversation for multimodal requests.
 - **Conversation interface:** Suggested follow-up prompts, chat controls, and responsive dashboard components.
-- **Optional Supabase integration:** Stores voice conversation records when Supabase credentials and the required table are configured.
+- **Private session history:** Conversation history is sent with chat requests but is not stored in a shared database by this server.
 
 ## Technology
 
@@ -60,7 +60,7 @@ The server reads `GEMINI_API_KEY` from its environment. Do not use a `VITE_*` va
 
 ## Deployment
 
-The repository includes a Netlify configuration and a serverless function adapter. Configure `GEMINI_API_KEY` in the hosting provider's environment settings before deploying. If using Supabase persistence, configure `SUPABASE_URL` and an appropriately restricted Supabase key on the server; never commit service-role credentials.
+The repository includes a Netlify configuration and a serverless function adapter. Configure `GEMINI_API_KEY` in the hosting provider's environment settings before deploying. Conversation persistence is intentionally disabled until authenticated, user-scoped storage and database access policies are implemented.
 
 ## Browser compatibility
 
@@ -71,7 +71,7 @@ Speech recognition is not supported consistently across all browsers. Microphone
 - Keep API keys in server-side environment variables and out of source control.
 - Do not commit `.env.local`, `.env`, or production secrets.
 - Supabase tables should use Row Level Security and least-privilege policies appropriate to the deployment. Do not disable RLS in production.
-- Review the server's data access and authentication configuration before exposing persistence endpoints publicly.
+- Conversation persistence endpoints are disabled. Do not re-enable them without authenticated, user-scoped authorization and database row-level security.
 
 ## Project status
 
