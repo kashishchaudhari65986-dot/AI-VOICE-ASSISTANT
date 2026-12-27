@@ -1,18 +1,24 @@
 # Security Policy
 
-## Supported versions
+## Supported version
 
-Security fixes are applied to the latest version on the default branch.
+Security fixes are applied to the latest code on the `main` branch.
 
 ## Reporting a vulnerability
 
-Please do not publish credentials, exploit details, or unpatched vulnerabilities in a public issue. Use GitHub's private vulnerability reporting feature for this repository (Security tab → Report a vulnerability), if enabled. If private reporting is unavailable, contact the repository owner privately through GitHub and include steps to reproduce, impact, and any relevant logs with secrets removed.
+Please do not publish API keys, credentials, personal data, or exploit details in a public issue. Use GitHub's private vulnerability reporting feature when it is enabled for this repository. If it is unavailable, contact the repository owner privately through GitHub.
 
-## Deployment checklist
+Include the affected route or file, impact, reproduction steps, and any safe proof of concept. Allow time for investigation and a fix before public disclosure.
+
+## Deployment safeguards
 
 - Store `GEMINI_API_KEY` only in the hosting provider's server-side environment settings.
-- Never expose provider keys through `VITE_*` variables or browser code.
-- Enable hosting-provider rate limiting or a WAF for `/api/chat`; the application's in-memory limiter is per instance and is not a complete serverless abuse-control solution.
-- Keep dependencies updated and review Dependabot alerts.
-- Do not enable conversation persistence until authentication, per-user authorization, and database Row Level Security have been implemented and tested.
-- Rotate any credential that may have been committed or exposed. Removing it from the latest commit does not remove it from Git history.
+- Never add secrets to frontend variables, commits, screenshots, or issue reports.
+- The chat endpoint applies a best-effort per-instance limit of 20 requests per 15 minutes. Serverless instances do not share this in-memory counter; configure a platform-level WAF or shared rate-limit store for enforceable global limits.
+- Image input is restricted to JPEG, PNG, and WebP, with a 4 MB decoded-size limit and basic file-signature checks.
+- Conversation persistence remains disabled until authenticated, user-scoped storage and database row-level security are implemented.
+- Keep dependencies updated and review Dependabot pull requests before merging.
+
+## Important limitation
+
+These controls reduce common accidental abuse but are not a substitute for authentication, a distributed rate limiter, monitoring, provider-side quota limits, or a full security assessment.
