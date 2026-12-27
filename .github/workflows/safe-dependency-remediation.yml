@@ -33,7 +33,10 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
 
-      - name: Apply non-breaking security updates
+      - name: Upgrade Express to the security-fixed 4.x release
+        run: npm install express@4.22.3 --save
+
+      - name: Apply remaining non-breaking security updates
         run: npm audit fix
 
       - name: Run typecheck and build
