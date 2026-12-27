@@ -1,20 +1,78 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# AI Voice Assistant
 
-# Run and deploy your AI Studio app
+A browser-based AI voice assistant built with React, TypeScript, Express, and Google's Gemini API. It combines text chat, speech recognition, speech synthesis, configurable assistant personalities, and optional image input in one responsive interface.
 
-This contains everything you need to run your app locally.
+## Features
 
-View your app in AI Studio: https://ai.studio/apps/8c40491b-1ff1-4af2-80ad-f0d6b59992b3
+- **AI conversations:** Send prompts to Gemini through the Express API.
+- **Voice input and output:** Uses the browser Web Speech APIs for speech recognition and text-to-speech. Available voices and browser support vary by device.
+- **Assistant personalities:** Friendly, professional, teacher, interview, coding mentor, travel, fitness, business, and language tutor modes.
+- **Language settings:** Includes English, Spanish, French, German, Japanese, and Hindi recognition settings.
+- **Optional image prompts:** Attach an image to a conversation for multimodal requests.
+- **Conversation interface:** Suggested follow-up prompts, chat controls, and responsive dashboard components.
+- **Private session history:** Conversation history is sent with chat requests but is not stored in a shared database by this server.
 
-## Run Locally
+## Technology
 
-**Prerequisites:**  Node.js
+- React 19 + TypeScript
+- Vite 6
+- Express 4
+- Google GenAI SDK
+- Supabase JavaScript client
+- Tailwind CSS 4
+- Browser Web Speech API
 
+## Run locally
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+**Requirements:** Node.js 20 or newer and npm.
+
+1. Clone the repository and enter the project directory.
+2. Install dependencies:
+
+   ```bash
+   npm ci
+   ```
+
+3. Create a local environment file named `.env.local` in the project root:
+
+   ```env
+   GEMINI_API_KEY=your_gemini_api_key
+   ```
+
+4. Start the development server:
+
+   ```bash
+   npm run dev
+   ```
+
+5. Open the local URL printed by the development server.
+
+The server reads `GEMINI_API_KEY` from its environment. Do not use a `VITE_*` variable for private API credentials: Vite-prefixed variables can be included in browser bundles.
+
+## Available scripts
+
+| Command | Description |
+| --- | --- |
+| `npm run dev` | Start the Express server with Vite middleware |
+| `npm run build` | Build the frontend and bundle the production server |
+| `npm start` | Start the production server bundle |
+| `npm run lint` | Run the TypeScript compiler without emitting files |
+
+## Deployment
+
+The repository includes a Netlify configuration and a serverless function adapter. Configure `GEMINI_API_KEY` in the hosting provider's environment settings before deploying. Conversation persistence is intentionally disabled until authenticated, user-scoped storage and database access policies are implemented.
+
+## Browser compatibility
+
+Speech recognition is not supported consistently across all browsers. Microphone access requires user permission and a secure context (HTTPS, or localhost during development). If speech recognition is unavailable, users can still type prompts. Speech synthesis depends on voices installed by the browser or operating system.
+
+## Security notes
+
+- Keep API keys in server-side environment variables and out of source control.
+- Do not commit `.env.local`, `.env`, or production secrets.
+- Supabase tables should use Row Level Security and least-privilege policies appropriate to the deployment. Do not disable RLS in production.
+- Conversation persistence endpoints are disabled. Do not re-enable them without authenticated, user-scoped authorization and database row-level security.
+
+## Project status
+
+This is a personal portfolio project under active development. Some dashboard widgets and device actions are client-side demonstrations; they should not be interpreted as operating-system-level controls or guaranteed live data integrations.

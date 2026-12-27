@@ -2,14 +2,13 @@ import express from "express";
 import path from "path";
 import dotenv from "dotenv";
 import { GoogleGenAI, Type } from "@google/genai";
-import { createClient } from "@supabase/supabase-js";
 
 dotenv.config();
 
 const app = express();
 const PORT = 3000;
 
-app.use(express.json());
+app.use(express.json({ limit: "8mb" }));
 
 // Normalize Netlify Lambda URL paths to standard Express endpoints
 app.use((req, res, next) => {
@@ -19,61 +18,20 @@ app.use((req, res, next) => {
   next();
 });
 
-// Initialize Supabase Client with environment variables
-const supabaseUrl = process.env.SUPABASE_URL || "https://onmwuzzaofwtsrutzkqc.supabase.co";
-// Prefer Superuser / Service Role key if provided to bypass RLS policies on insertion, fallback to anon key
-const supabaseActiveKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_ANON_KEY || "sb_publishable_4O46VBKV1t_9-wL-Mfhtrw_LgFrp5B1";
-
-let supabase: any = null;
-if (supabaseUrl && supabaseActiveKey) {
-  try {
-    supabase = createClient(supabaseUrl, supabaseActiveKey);
-    console.log("Supabase Client initialized successfully. Using key role: " + (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY ? "Service Role Admin" : "Public Client"));
-  } catch (err) {
-    console.error("Failed to initialize Supabase Client:", err);
-  }
-}
-
-// Save log helper for voice details
-async function saveVoiceRecord(prompt: string, text: string, speechText: string, personality: string, language: string) {
-  if (!supabase) return { success: false, error: "Supabase client not initialized" };
-  try {
-    const { data, error } = await supabase
-      .from("voice_records")
-      .insert([
-        {
-          prompt,
-          response_text: text,
-          speech_text: speechText,
-          personality,
-          language,
-          created_at: new Date().toISOString()
-        }
-      ]);
-    if (error) {
-      console.warn("Supabase save error (likely table table space not initialized):", error.message);
-      return { success: false, error: error.message };
-    }
-    return { success: true, data };
-  } catch (err: any) {
-    console.warn("Connection telemetry warning:", err.message || err);
-    return { success: false, error: err.message || String(err) };
-  }
-}
-
 // Lazy-initialized Gemini client helper to avoid crashes if API key is missing
 let aiClient: GoogleGenAI | null = null;
 let currentApiKey: string | null = null;
 
-function getGeminiClient(customApiKey?: string): GoogleGenAI | null {
-  const apiKey = customApiKey || process.env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY;
+function getGeminiClient(): GoogleGenAI | null {
+  // Private API credentials are read only from the server environment.
+  // Do not use VITE_* variables: those may be bundled into browser code.
+  const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    console.warn("[Gemini Config] No valid GEMINI_API_KEY or VITE_GEMINI_API_KEY environment variable detected.");
+    console.warn("[Gemini Config] GEMINI_API_KEY is not configured in the server environment.");
     return null;
   }
   if (!aiClient || currentApiKey !== apiKey) {
-    const obscuredKey = apiKey.substring(0, Math.min(5, apiKey.length)) + "..." + apiKey.substring(Math.max(0, apiKey.length - 4));
-    console.log(`[Gemini Config] Gemini Client initialized. Key length: ${apiKey.length}. Format: ${obscuredKey}`);
+    console.log("[Gemini Config] Gemini server client initialized.");
     currentApiKey = apiKey;
     aiClient = new GoogleGenAI({
       apiKey,
@@ -111,15 +69,24 @@ const PESONALITY_PROMPTS: Record<string, string> = {
  */
 app.post("/api/chat", async (req, res) => {
   try {
-    const { prompt, history = [], personality = "friendly", language = "en-US", image, imageMimeType } = req.body;
+    const { prompt, history = [], personality = "friendly", language = "en-US", image, imageMimeType } = req.body ?? {};
 
-    if (!prompt) {
-       res.status(400).json({ error: "Prompt is required." });
+    if (typeof prompt !== "string" || !prompt.trim()) {
+       res.status(400).json({ error: "A non-empty prompt is required." });
+       return;
+    }
+    if (prompt.length > 12000) {
+       res.status(413).json({ error: "Prompt is too long. Please keep it under 12,000 characters." });
+       return;
+    }
+    if (!Array.isArray(history) || history.length > 50 || history.some((item: any) =>
+      !item || typeof item.content !== "string" || !["user", "assistant", "model"].includes(item.role)
+    )) {
+       res.status(400).json({ error: "Conversation history is invalid." });
        return;
     }
 
-    const clientApiKey = (req.headers["x-gemini-api-key"] || req.headers["x-api-key"]) as string | undefined;
-    const client = getGeminiClient(clientApiKey);
+    const client = getGeminiClient();
     if (!client) {
       // Elegant, immersive fallback responses so user can interact even without a validated API key initially
       const fallbackQuestions = [
@@ -276,36 +243,7 @@ app.post("/api/chat", async (req, res) => {
     const jsonText = response.text || "{}";
     const structuredResponse = JSON.parse(jsonText);
     
-    // Automatically save all voice / chat details into Supabase
-    let savedToSupabase = false;
-    let supabaseError = null;
-    try {
-      const dbResult = await saveVoiceRecord(
-        prompt,
-        structuredResponse.text || "",
-        structuredResponse.speechText || "",
-        personality,
-        language
-      );
-      savedToSupabase = dbResult.success;
-      if (!dbResult.success) {
-        supabaseError = dbResult.error;
-      }
-    } catch (saveErr: any) {
-      console.error("Supabase auto-save failed:", saveErr);
-      supabaseError = saveErr.message || String(saveErr);
-    }
-
-    // Attach sync trace metadata to response for frontend cockpit analysis
-    res.json({
-      ...structuredResponse,
-      supabaseSync: {
-        saved: savedToSupabase,
-        error: supabaseError,
-        table: "voice_records",
-        timestamp: new Date().toISOString()
-      }
-    });
+    res.json(structuredResponse);
 
   } catch (error: any) {
     console.error("Gemini Generation Error:", error);
@@ -323,10 +261,10 @@ app.post("/api/chat", async (req, res) => {
       errorDetail = "An unexpected error occurred while communicating with the model service.";
     }
 
-    res.json({ 
-      error: "AI Generation warning safely recovered", 
-      details: errorMsg,
-      text: `### ⚠️ AI Processing Notice\n\nI was unable to retrieve a response from the direct AI Core at this instant due to a system notification:\n\n> **${errorMsg}**\n\n**Reason:** ${errorDetail}\n\n**What you can do:**\n1. ⏱️ **Wait and Retry:** Simply ask your question again in 2 to 5 seconds as network demand spikes clear very quickly.\n2. 🔑 **Check Settings:** Go to **Settings > Secrets** in the top-right navbar menu and ensure you configured a valid \`GEMINI_API_KEY\` if you uploaded a custom key.\n3. 🛰️ **Use Offline Features:** In the meantime, you can explore the Lo-fi sound generation, speech synthesis voice settings, biometric simulations, and interactive databases under the other tabs!`,
+    res.status(502).json({ 
+      error: "AI service is temporarily unavailable", 
+      details: errorDetail,
+      text: `### AI service temporarily unavailable\n\nI could not complete that request. ${errorDetail}\n\nPlease try again shortly. If the issue continues, the site administrator should check the server-side Gemini configuration and provider logs.`,
       speechText: "I am sorry, the AI core is temporarily experiencing high congestion or could not load. Please ask again in a moment or test my other tabs.",
       suggestedQuestions: ["Can you say that again?", "How do I check my API Key?"],
       action: null
@@ -334,109 +272,8 @@ app.post("/api/chat", async (req, res) => {
   }
 });
 
-// GET endpoint to query active Supabase telemetry connection status
-app.get("/api/supabase/status", async (req, res) => {
-  if (!supabaseUrl || !supabaseActiveKey) {
-    res.json({ configured: false, status: "Missing environment credentials" });
-    return;
-  }
-  if (!supabase) {
-    res.json({ configured: false, status: "Client initialization failed" });
-    return;
-  }
-  try {
-    const { data, error } = await supabase
-      .from("voice_records")
-      .select("id")
-      .limit(1);
-    
-    if (error) {
-      // Postgres standard "relation does not exist" code is usually "42P01"
-      if (error.code === "42P01" || error.message?.includes("relation") || error.message?.includes("does not exist")) {
-        res.json({ 
-          configured: true, 
-          status: "Connected (Voice Record table needs schema set)", 
-          needsTable: true,
-          sqlSchema: `CREATE TABLE voice_records (
-  id bigint primary key generated always as identity,
-  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
-  prompt text,
-  response_text text,
-  speech_text text,
-  personality text,
-  language text
-);
-
--- Easiest fix: Disable Row Level Security in development
-ALTER TABLE voice_records DISABLE ROW LEVEL SECURITY;`
-        });
-        return;
-      }
-      res.json({ configured: true, status: `Operational Warn: ${error.message}`, error });
-      return;
-    }
-    res.json({ configured: true, status: "Connected & Synced (Ready)", needsTable: false });
-  } catch (err: any) {
-    res.json({ configured: true, status: `Unreachable: ${err.message || err}` });
-  }
-});
-
-// GET endpoint to fetch full lists of voice record details synced with Supabase
-app.get("/api/voice-records", async (req, res) => {
-  if (!supabase) {
-    res.json([]);
-    return;
-  }
-  try {
-    const { data, error } = await supabase
-      .from("voice_records")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(30);
-
-    if (error) {
-      // Return empty list if table not built yet, rather than crashing
-      console.warn("Could not query records:", error.message);
-      res.json([]);
-      return;
-    }
-    res.json(data || []);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message || String(err) });
-  }
-});
-
-// POST endpoint to manually force save voice records
-app.post("/api/voice-records", async (req, res) => {
-  if (!supabase) {
-    res.status(400).json({ error: "Supabase client not initialized" });
-    return;
-  }
-  try {
-    const { prompt, response_text, speech_text, personality, language } = req.body;
-    const { data, error } = await supabase
-      .from("voice_records")
-      .insert([
-        {
-          prompt: prompt || "Manual Sound Capture",
-          response_text: response_text || "",
-          speech_text: speech_text || "",
-          personality: personality || "default",
-          language: language || "en",
-          created_at: new Date().toISOString()
-        }
-      ]);
-
-    if (error) {
-       res.status(500).json({ error: error.message });
-       return;
-    }
-    res.json({ success: true, data });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message || String(err) });
-  }
-});
-
+// Conversation persistence endpoints are intentionally disabled until
+// authenticated, user-scoped authorization and database RLS are implemented.
 
 // Configure Vite middleware or static delivery
 async function buildApp() {
