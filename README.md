@@ -70,8 +70,11 @@ Speech recognition is not supported consistently across all browsers. Microphone
 
 - Keep API keys in server-side environment variables and out of source control.
 - Do not commit `.env.local`, `.env`, or production secrets.
+- The chat endpoint applies a best-effort in-memory limit of 20 requests per IP per 15 minutes per running server instance. Serverless instances do not share this counter; configure provider-level rate limiting, a WAF, or a shared rate-limit store before a public launch.
+- Chat requests are bounded and validated. Image input accepts JPEG, PNG, or WebP up to 4 MB.
 - Supabase tables should use Row Level Security and least-privilege policies appropriate to the deployment. Do not disable RLS in production.
 - Conversation persistence endpoints are disabled. Do not re-enable them without authenticated, user-scoped authorization and database row-level security.
+- Review `SECURITY.md` before deploying or reporting a vulnerability.
 
 ## Project status
 
