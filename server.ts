@@ -264,7 +264,7 @@ app.post("/api/chat", async (req, res) => {
     res.status(502).json({ 
       error: "AI service is temporarily unavailable", 
       details: errorDetail,
-      text: `### ⚠️ AI Processing Notice\n\nI was unable to retrieve a response from the direct AI Core at this instant due to a system notification:\n\n> **${errorMsg}**\n\n**Reason:** ${errorDetail}\n\n**What you can do:**\n1. ⏱️ **Wait and Retry:** Simply ask your question again in 2 to 5 seconds as network demand spikes clear very quickly.\n2. 🔑 **Check Settings:** Go to **Settings > Secrets** in the top-right navbar menu and ensure you configured a valid \`GEMINI_API_KEY\` if you uploaded a custom key.\n3. 🛰️ **Use Offline Features:** In the meantime, you can explore the Lo-fi sound generation, speech synthesis voice settings, biometric simulations, and interactive databases under the other tabs!`,
+      text: `### AI service temporarily unavailable\n\nI could not complete that request. ${errorDetail}\n\nPlease try again shortly. If the issue continues, the site administrator should check the server-side Gemini configuration and provider logs.`,
       speechText: "I am sorry, the AI core is temporarily experiencing high congestion or could not load. Please ask again in a moment or test my other tabs.",
       suggestedQuestions: ["Can you say that again?", "How do I check my API Key?"],
       action: null
