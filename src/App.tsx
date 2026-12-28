@@ -460,26 +460,19 @@ export default function App() {
   const executeSmartAction = (action: { type: string; payload?: string }, userQuery: string) => {
     switch (action.type) {
       case "weather":
-        const city = action.payload || "San Francisco";
-        // Generate pseudo random immersive weather telemetry values
-        const conditions = ["Sunny intervals", "Overcast", "Deep Storm", "Clear Neural Skyline", "Misty Cloudfront"];
-        setWeather({
-          location: city,
-          temp: Math.floor(Math.random() * 15) + 12, // 12-27 deg
-          condition: conditions[Math.floor(Math.random() * conditions.length)],
-          humidity: Math.floor(Math.random() * 40) + 50,
-          windSpeed: Math.floor(Math.random() * 12) + 8
-        });
+        // Do not fabricate live weather readings. The widget remains empty
+        // until a real weather provider is connected.
+        setWeather(null);
         break;
 
       case "reminder":
         const text = action.payload || userQuery.substring(0, 40);
-        // Extract a fallback 10:00 schedule time
-        const timeMatch = userQuery.match(/\b([0-9]|0[0-9]|1[0-9]|2[0-3]):[0-5][0-9]\b/) || ["15:00"];
+        // Never invent a reminder time when the user did not provide one.
+        const timeMatch = userQuery.match(/\b(?:[01]?\d|2[0-3]):[0-5]\d\b/);
         const newReminder: Reminder = {
           id: `rem-${Date.now()}`,
           content: text.replace(/remind me to /i, "").substring(0, 50),
-          time: timeMatch[0],
+          time: timeMatch?.[0] || "Unscheduled",
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           completed: false
         };
