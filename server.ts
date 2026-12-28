@@ -147,7 +147,7 @@ app.post("/api/chat", async (req, res) => {
     }
 
     const allowedImageTypes = ["image/jpeg", "image/png", "image/webp"];
-    if (image !== undefined || imageMimeType !== undefined) {
+    if (image !== undefined && image !== null || imageMimeType !== undefined && imageMimeType !== null) {
       if (typeof image !== "string" || typeof imageMimeType !== "string" ||
           !allowedImageTypes.includes(imageMimeType) || image.length > 5_500_000) {
         res.status(400).json({ error: "Image must be a JPEG, PNG, or WebP file under 4 MB." });
