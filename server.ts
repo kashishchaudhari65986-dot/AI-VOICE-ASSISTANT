@@ -255,62 +255,84 @@ app.post("/api/chat", async (req, res) => {
       parts: userParts
     });
 
-    // Keep the synchronous serverless request comfortably below Netlify's 30-second limit.
-    // Use one verified, fast Gemini model and a bounded request window instead of
-    // sequential model fallbacks and multiple retries that can exceed the function timeout.
-    const modelName = "gemini-3.5-flash-lite";
+    // Try the current stable Flash model first, then fall back to Flash-Lite
+    // when Google reports temporary capacity unavailability (503/UNAVAILABLE).
+    // Each attempt is bounded so the whole request stays below Netlify's 30s limit.
+    const modelNames = ["gemini-3.8-flash", "gemini-3.5-flash-lite"];
     let response: any = null;
-    let requestTimer: ReturnType<typeof setTimeout> | undefined;
+    let lastModelError: any = null;
 
-    try {
-      const generation = client.models.generateContent({
-        model: modelName,
-        contents: formattedContents,
-        config: {
-          systemInstruction: baseSystemPrompt,
-          responseMimeType: "application/json",
-          maxOutputTokens: 1024,
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              text: {
-                type: Type.STRING,
-                description: "Markdown response to display in user chat interface"
-              },
-              speechText: {
-                type: Type.STRING,
-                description: "Optimized plain audio text with no markdown, asterisks, headers, lists, or symbols, perfectly suited for Speech Synthesis"
-              },
-              suggestedQuestions: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-                description: "List of 2 to 3 dynamic conversational questions"
-              },
-              action: {
-                type: Type.OBJECT,
-                properties: {
-                  type: { type: Type.STRING },
-                  payload: { type: Type.STRING }
+    for (let modelIndex = 0; modelIndex < modelNames.length; modelIndex++) {
+      const modelName = modelNames[modelIndex];
+      let requestTimer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        console.info(`[Gemini] Trying model: ${modelName}`);
+        const generation = client.models.generateContent({
+          model: modelName,
+          contents: formattedContents,
+          config: {
+            systemInstruction: baseSystemPrompt,
+            responseMimeType: "application/json",
+            maxOutputTokens: 1024,
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                text: {
+                  type: Type.STRING,
+                  description: "Markdown response to display in user chat interface"
                 },
-                description: "Smart system trigger action mapping (weather, reminder, note, web_search)"
-              }
-            },
-            required: ["text", "speechText", "suggestedQuestions"]
+                speechText: {
+                  type: Type.STRING,
+                  description: "Optimized plain audio text with no markdown, asterisks, headers, lists, or symbols, perfectly suited for Speech Synthesis"
+                },
+                suggestedQuestions: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                  description: "List of 2 to 3 dynamic conversational questions"
+                },
+                action: {
+                  type: Type.OBJECT,
+                  properties: {
+                    type: { type: Type.STRING },
+                    payload: { type: Type.STRING }
+                  },
+                  description: "Smart system trigger action mapping (weather, reminder, note, web_search)"
+                }
+              },
+              required: ["text", "speechText", "suggestedQuestions"]
+            }
           }
-        }
-      });
+        });
 
-      response = await Promise.race([
-        generation,
-        new Promise((_, reject) => {
-          requestTimer = setTimeout(
-            () => reject(new Error("GEMINI_REQUEST_TIMEOUT: Gemini did not respond within 22 seconds.")),
-            22000
-          );
-        })
-      ]);
-    } finally {
-      if (requestTimer) clearTimeout(requestTimer);
+        response = await Promise.race([
+          generation,
+          new Promise((_, reject) => {
+            requestTimer = setTimeout(
+              () => reject(new Error(`GEMINI_REQUEST_TIMEOUT: ${modelName} did not respond within 9 seconds.`)),
+              9000
+            );
+          })
+        ]);
+        console.info(`[Gemini] Successful response from model: ${modelName}`);
+        break;
+      } catch (modelError: any) {
+        lastModelError = modelError;
+        const message = modelError?.message || String(modelError);
+        const isTemporaryUnavailable =
+          message.includes("503") || message.includes("UNAVAILABLE") ||
+          message.includes("high demand") || message.includes("temporarily unavailable");
+        console.error(`[Gemini] Model ${modelName} failed:`, modelError);
+        if (!isTemporaryUnavailable || modelIndex === modelNames.length - 1) {
+          throw modelError;
+        }
+        console.warn("[Gemini] Primary model unavailable; trying the fallback model.");
+      } finally {
+        if (requestTimer) clearTimeout(requestTimer);
+      }
+    }
+
+    if (!response) {
+      throw lastModelError || new Error("GEMINI_NO_RESPONSE: No Gemini model returned a response.");
     }
 
     const jsonText = response.text || "{}";
