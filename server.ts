@@ -255,82 +255,62 @@ app.post("/api/chat", async (req, res) => {
       parts: userParts
     });
 
-    // Implement deep robustness with target retry & model fallback sequences
-    // Prefer current Gemini Developer API models; keep a lightweight fallback.
-    const candidateModels = [
-      "gemini-3.8-flash",
-      "gemini-3.5-flash-lite",
-      "gemini-3.5-flash"
-    ];
+    // Keep the synchronous serverless request comfortably below Netlify's 30-second limit.
+    // Use one verified, fast Gemini model and a bounded request window instead of
+    // sequential model fallbacks and multiple retries that can exceed the function timeout.
+    const modelName = "gemini-3.5-flash";
+    let response: any = null;
+    let requestTimer: ReturnType<typeof setTimeout> | undefined;
 
-    let response = null;
-    let lastError = null;
-
-    for (const modelName of candidateModels) {
-      for (let attempt = 1; attempt <= 3; attempt++) {
-        try {
-          console.log(`[Gemini API] Attempting generation with model "${modelName}" (Attempt ${attempt}/3)...`);
-          response = await client.models.generateContent({
-            model: modelName,
-            contents: formattedContents,
-            config: {
-              systemInstruction: baseSystemPrompt,
-              responseMimeType: "application/json",
-              responseSchema: {
+    try {
+      const generation = client.models.generateContent({
+        model: modelName,
+        contents: formattedContents,
+        config: {
+          systemInstruction: baseSystemPrompt,
+          responseMimeType: "application/json",
+          maxOutputTokens: 1024,
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              text: {
+                type: Type.STRING,
+                description: "Markdown response to display in user chat interface"
+              },
+              speechText: {
+                type: Type.STRING,
+                description: "Optimized plain audio text with no markdown, asterisks, headers, lists, or symbols, perfectly suited for Speech Synthesis"
+              },
+              suggestedQuestions: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: "List of 2 to 3 dynamic conversational questions"
+              },
+              action: {
                 type: Type.OBJECT,
                 properties: {
-                  text: {
-                    type: Type.STRING,
-                    description: "Markdown response to display in user chat interface"
-                  },
-                  speechText: {
-                    type: Type.STRING,
-                    description: "Optimized plain audio text with no markdown, asterisks, headers, lists, or symbols, perfectly suited for Speech Synthesis"
-                  },
-                  suggestedQuestions: {
-                    type: Type.ARRAY,
-                    items: { type: Type.STRING },
-                    description: "List of 2 to 3 dynamic conversational questions"
-                  },
-                  action: {
-                    type: Type.OBJECT,
-                    properties: {
-                      type: { type: Type.STRING },
-                      payload: { type: Type.STRING }
-                    },
-                    description: "Smart system trigger action mapping (weather, reminder, note, web_search)"
-                  }
+                  type: { type: Type.STRING },
+                  payload: { type: Type.STRING }
                 },
-                required: ["text", "speechText", "suggestedQuestions"]
+                description: "Smart system trigger action mapping (weather, reminder, note, web_search)"
               }
-            }
-          });
-          if (response) break;
-        } catch (error: any) {
-          lastError = error;
-          console.warn(`[Gemini API] Warning with model "${modelName}" on attempt ${attempt}:`, error.message || error);
-          
-          const isTransient = error.message?.includes("503") || 
-                              error.message?.includes("UNAVAILABLE") || 
-                              error.message?.includes("Resource exhausted") ||
-                              error.message?.includes("high demand") ||
-                              error.status === 503 ||
-                              error.status === 429;
-                              
-          if (isTransient && attempt < 3) {
-            const delay = Math.min(4500, 1000 * Math.pow(1.5, attempt) + Math.random() * 500);
-            console.log(`[Gemini API] Transient error observed. Backing off for ${(delay / 1000).toFixed(2)}s before retry...`);
-            await new Promise((resolve) => setTimeout(resolve, delay));
-          } else {
-            break; // Proceed to next candidate model or execute fallback logic
+            },
+            required: ["text", "speechText", "suggestedQuestions"]
           }
         }
-      }
-      if (response) break;
-    }
+      });
 
-    if (!response) {
-      throw lastError || new Error("All candidate Gemini models failed to fulfill the request.");
+      response = await Promise.race([
+        generation,
+        new Promise((_, reject) => {
+          requestTimer = setTimeout(
+            () => reject(new Error("GEMINI_REQUEST_TIMEOUT: Gemini did not respond within 22 seconds.")),
+            22000
+          );
+        })
+      ]);
+    } finally {
+      if (requestTimer) clearTimeout(requestTimer);
     }
 
     const jsonText = response.text || "{}";
