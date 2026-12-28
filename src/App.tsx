@@ -392,7 +392,9 @@ export default function App() {
         let serverErrorMsg = "";
         try {
           const errorData = await response.json();
-          serverErrorMsg = errorData.error || errorData.message || JSON.stringify(errorData);
+          serverErrorMsg = [errorData.error || errorData.message, errorData.details]
+            .filter((part: unknown) => typeof part === "string" && part.trim())
+            .join(" — ") || JSON.stringify(errorData);
         } catch {
           try {
             serverErrorMsg = await response.text();
