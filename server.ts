@@ -99,6 +99,8 @@ function getGeminiClient(): GoogleGenAI | null {
     aiClient = new GoogleGenAI({
       apiKey,
       httpOptions: {
+        // Enforce timeout at the SDK transport layer so stalled requests are aborted.
+        timeout: 11_000,
         headers: {
           "User-Agent": "aistudio-build",
         },
@@ -255,10 +257,9 @@ app.post("/api/chat", async (req, res) => {
       parts: userParts
     });
 
-    // Try the current stable Flash model first, then fall back to Flash-Lite
-    // when Google reports temporary capacity unavailability (503/UNAVAILABLE).
-    // Each attempt is bounded so the whole request stays below Netlify's 30s limit.
-    const modelNames = ["gemini-3.8-flash", "gemini-3.5-flash-lite"];
+    // Start with Flash-Lite for lower latency, then fall back to Flash.
+    // Each SDK request is capped at 11s, keeping two attempts below Netlify's 30s limit.
+    const modelNames = ["gemini-3.5-flash-lite", "gemini-3.8-flash"];
     let response: any = null;
     let lastModelError: any = null;
 
@@ -304,15 +305,7 @@ app.post("/api/chat", async (req, res) => {
           }
         });
 
-        response = await Promise.race([
-          generation,
-          new Promise((_, reject) => {
-            requestTimer = setTimeout(
-              () => reject(new Error(`GEMINI_REQUEST_TIMEOUT: ${modelName} did not respond within 9 seconds.`)),
-              9000
-            );
-          })
-        ]);
+        response = await generation;
         console.info(`[Gemini] Successful response from model: ${modelName}`);
         break;
       } catch (modelError: any) {
@@ -320,7 +313,10 @@ app.post("/api/chat", async (req, res) => {
         const message = modelError?.message || String(modelError);
         const isTemporaryUnavailable =
           message.includes("503") || message.includes("UNAVAILABLE") ||
-          message.includes("high demand") || message.includes("temporarily unavailable");
+          message.includes("high demand") ||
+          message.includes("temporarily unavailable") ||
+          message.toLowerCase().includes("timeout") ||
+          message.includes("ETIMEDOUT");
         console.error(`[Gemini] Model ${modelName} failed:`, modelError);
         if (!isTemporaryUnavailable || modelIndex === modelNames.length - 1) {
           throw modelError;
@@ -346,7 +342,9 @@ app.post("/api/chat", async (req, res) => {
     // Fallback info text custom crafted based on the specific error signature (e.g. 503 high demand)
     const errorMsg = error.message || String(error);
     let errorDetail = "";
-    if (errorMsg.includes("503") || errorMsg.includes("UNAVAILABLE") || errorMsg.includes("high demand") || errorMsg.includes("temporary")) {
+    if (errorMsg.toLowerCase().includes("timeout") || errorMsg.includes("ETIMEDOUT")) {
+      errorDetail = "Gemini did not respond within the allowed time. The server tried its fallback model; please retry once. If this continues, the Gemini service may be slow or overloaded.";
+    } else if (errorMsg.includes("503") || errorMsg.includes("UNAVAILABLE") || errorMsg.includes("high demand") || errorMsg.includes("temporary")) {
       errorDetail = "The Gemini Service is currently experiencing **extremely high demand** from other workspaces. These service spikes are usually temporary and resolve in a few seconds.";
     } else if (errorMsg.includes("API_KEY_INVALID") || errorMsg.includes("API key not valid") || errorMsg.includes("Key not found")) {
       errorDetail = "Your `GEMINI_API_KEY` was found, but the model has rejected it as **invalid or unverified**. Please re-check the key values in your settings tab.";
