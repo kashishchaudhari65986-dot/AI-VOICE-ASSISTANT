@@ -71,6 +71,16 @@ app.use((req, res, next) => {
   next();
 });
 
+// Safe deployment diagnostic: reports configuration presence only, never secret values.
+app.get("/api/health", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json({
+    status: "ok",
+    provider: "Gemini",
+    apiKeyConfigured: Boolean(process.env.GEMINI_API_KEY?.trim())
+  });
+});
+
 // Lazy-initialized Gemini client helper to avoid crashes if API key is missing
 let aiClient: GoogleGenAI | null = null;
 let currentApiKey: string | null = null;
@@ -246,9 +256,10 @@ app.post("/api/chat", async (req, res) => {
     });
 
     // Implement deep robustness with target retry & model fallback sequences
+    // Prefer current Gemini Developer API models; keep a lightweight fallback.
     const candidateModels = [
-      "gemini-3.1-flash-lite", // Extremely stable, active, and fast (under 1s)
-      "gemini-flash-latest",
+      "gemini-3.8-flash",
+      "gemini-3.5-flash-lite",
       "gemini-3.5-flash"
     ];
 
