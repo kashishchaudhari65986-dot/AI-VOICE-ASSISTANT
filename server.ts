@@ -258,7 +258,7 @@ app.post("/api/chat", async (req, res) => {
     // Keep the synchronous serverless request comfortably below Netlify's 30-second limit.
     // Use one verified, fast Gemini model and a bounded request window instead of
     // sequential model fallbacks and multiple retries that can exceed the function timeout.
-    const modelName = "gemini-3.5-flash";
+    const modelName = "gemini-3.5-flash-lite";
     let response: any = null;
     let requestTimer: ReturnType<typeof setTimeout> | undefined;
 
