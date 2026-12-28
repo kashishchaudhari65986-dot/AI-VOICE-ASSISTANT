@@ -1,5 +1,9 @@
 # AI Voice Assistant
 
+**Live demo:** https://quiet-marzipan-688aa9.netlify.app/
+
+A portfolio project demonstrating a full-stack, browser-based AI assistant with Gemini-powered chat and browser speech capabilities.
+
 A browser-based AI voice assistant built with React, TypeScript, Express, and Google's Gemini API. It combines text chat, speech recognition, speech synthesis, configurable assistant personalities, and optional image input in one responsive interface.
 
 ## Features
