@@ -70,8 +70,12 @@ Speech recognition is not supported consistently across all browsers. Microphone
 
 - Keep API keys in server-side environment variables and out of source control.
 - Do not commit `.env.local`, `.env`, or production secrets.
+- On Netlify, the function applies an edge rate limit of 20 POST requests per visitor IP and site per 60 seconds before invoking the serverless function. This limit is configured in `netlify/functions/api.ts`; it is separate from the local in-memory development fallback. See [Netlify rate-limiting documentation](https://docs.netlify.com/manage/security/secure-access-to-sites/rate-limiting/).
+- On non-Netlify deployments, the Express in-memory fallback allows 20 requests per IP per 15 minutes per running process. It is not shared across multiple instances; configure a WAF or shared rate-limit store for those deployments.
+- Chat requests are bounded and validated. Image input accepts JPEG, PNG, or WebP up to 4 MB.
 - Supabase tables should use Row Level Security and least-privilege policies appropriate to the deployment. Do not disable RLS in production.
 - Conversation persistence endpoints are disabled. Do not re-enable them without authenticated, user-scoped authorization and database row-level security.
+- Review `SECURITY.md` before deploying or reporting a vulnerability.
 
 ## Project status
 

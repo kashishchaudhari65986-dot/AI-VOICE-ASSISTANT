@@ -1,0 +1,60 @@
+name: Safe dependency remediation
+
+on:
+  push:
+    branches:
+      - "security/api-hardening"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: safe-dependency-remediation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  remediate:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out security branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Upgrade Express to the security-fixed 4.x release
+        run: npm install express@4.22.3 --save
+
+      - name: Apply remaining non-breaking security updates
+        run: npm audit fix
+
+      - name: Run typecheck and build
+        run: |
+          npm run lint
+          npm run build
+
+      - name: Verify production dependency audit
+        run: npm audit --omit=dev
+
+      - name: Commit updated lockfile
+        run: |
+          if git diff --quiet -- package-lock.json package.json; then
+            echo "No dependency manifest changes are required."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json package.json
+          git commit -m "fix: update vulnerable dependencies"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

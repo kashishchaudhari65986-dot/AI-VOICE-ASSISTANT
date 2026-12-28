@@ -8,7 +8,60 @@ dotenv.config();
 const app = express();
 const PORT = 3000;
 
-app.use(express.json({ limit: "8mb" }));
+// Do not expose Express fingerprinting headers.
+app.disable("x-powered-by");
+
+// Basic browser-facing security headers. HTTPS is expected at the hosting edge.
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Permissions-Policy", "camera=(), geolocation=(), payment=()");
+  next();
+});
+
+// Bound JSON payloads before route-level validation.
+app.use(express.json({ limit: "6mb" }));
+
+// Per-instance IP rate limit. On serverless platforms this is best-effort;
+// use an edge/WAF or shared store for limits that persist across instances.
+const RATE_WINDOW_MS = 15 * 60 * 1000;
+const RATE_LIMIT = 20;
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+app.use((req, res, next) => {
+  // Netlify enforces the shared edge limit in netlify/functions/api.ts.
+  // Keep this in-memory limiter only as a local/non-Netlify development fallback.
+  if (process.env.NETLIFY === "true") return next();
+  const normalizedPath = req.path.replace("/.netlify/functions/api", "/api");
+  if (req.method !== "POST" || normalizedPath !== "/api/chat") return next();
+  const now = Date.now();
+  // Netlify supplies this platform-controlled client IP header; otherwise use Express IP.
+  const netlifyIp = req.headers["x-nf-client-connection-ip"];
+  const key = (typeof netlifyIp === "string" && netlifyIp.trim()) || req.ip || req.socket.remoteAddress || "unknown";
+  let bucket = rateBuckets.get(key);
+  if (!bucket || bucket.resetAt <= now) {
+    bucket = { count: 0, resetAt: now + RATE_WINDOW_MS };
+    rateBuckets.set(key, bucket);
+  }
+  bucket.count += 1;
+
+  // Keep memory bounded and remove expired entries opportunistically.
+  if (rateBuckets.size > 5000) {
+    for (const [ip, entry] of rateBuckets) {
+      if (entry.resetAt <= now) rateBuckets.delete(ip);
+    }
+  }
+
+  res.setHeader("RateLimit-Limit", String(RATE_LIMIT));
+  res.setHeader("RateLimit-Remaining", String(Math.max(0, RATE_LIMIT - bucket.count)));
+  res.setHeader("RateLimit-Reset", String(Math.ceil(bucket.resetAt / 1000)));
+  if (bucket.count > RATE_LIMIT) {
+    res.setHeader("Retry-After", String(Math.ceil((bucket.resetAt - now) / 1000)));
+    res.status(429).json({ error: "Too many requests. Please try again later." });
+    return;
+  }
+  next();
+});
 
 // Normalize Netlify Lambda URL paths to standard Express endpoints
 app.use((req, res, next) => {
@@ -80,10 +133,39 @@ app.post("/api/chat", async (req, res) => {
        return;
     }
     if (!Array.isArray(history) || history.length > 50 || history.some((item: any) =>
-      !item || typeof item.content !== "string" || !["user", "assistant", "model"].includes(item.role)
-    )) {
-       res.status(400).json({ error: "Conversation history is invalid." });
+      !item || typeof item.content !== "string" || item.content.length > 12000 ||
+      !["user", "assistant", "model"].includes(item.role)
+    ) || history.reduce((total: number, item: any) => total + (typeof item?.content === "string" ? item.content.length : 0), 0) > 50000) {
+       res.status(400).json({ error: "Conversation history is invalid or too large." });
        return;
+    }
+
+    if (typeof personality !== "string" || personality.length > 40 ||
+        typeof language !== "string" || language.length > 20) {
+      res.status(400).json({ error: "Assistant settings are invalid." });
+      return;
+    }
+
+    const allowedImageTypes = ["image/jpeg", "image/png", "image/webp"];
+    if (image !== undefined || imageMimeType !== undefined) {
+      if (typeof image !== "string" || typeof imageMimeType !== "string" ||
+          !allowedImageTypes.includes(imageMimeType) || image.length > 5_500_000) {
+        res.status(400).json({ error: "Image must be a JPEG, PNG, or WebP file under 4 MB." });
+        return;
+      }
+      const dataUrlMatch = image.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/);
+      const rawBase64 = dataUrlMatch ? dataUrlMatch[2] : image;
+      const declaredType = dataUrlMatch ? dataUrlMatch[1] : imageMimeType;
+      const imageBytes = Buffer.from(rawBase64, "base64");
+      const hasValidSignature =
+        (imageMimeType === "image/jpeg" && imageBytes.length >= 3 && imageBytes[0] === 0xff && imageBytes[1] === 0xd8 && imageBytes[2] === 0xff) ||
+        (imageMimeType === "image/png" && imageBytes.length >= 8 && imageBytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) ||
+        (imageMimeType === "image/webp" && imageBytes.length >= 12 && imageBytes.toString("ascii", 0, 4) === "RIFF" && imageBytes.toString("ascii", 8, 12) === "WEBP");
+      if (declaredType !== imageMimeType || !/^[A-Za-z0-9+/]+={0,2}$/.test(rawBase64) ||
+          rawBase64.length % 4 !== 0 || imageBytes.length > 4 * 1024 * 1024 || !hasValidSignature) {
+        res.status(400).json({ error: "Image data is invalid or exceeds the 4 MB limit." });
+        return;
+      }
     }
 
     const client = getGeminiClient();
@@ -149,7 +231,7 @@ app.post("/api/chat", async (req, res) => {
     // Add current user prompt as the latest turn, attaching multi-modal image if uploaded
     const userParts: any[] = [{ text: prompt }];
     if (image && imageMimeType) {
-      const base64Data = image.split(",")[1] || image;
+      const base64Data = image.startsWith("data:") ? image.split(",")[1] : image;
       userParts.push({
         inlineData: {
           data: base64Data,
