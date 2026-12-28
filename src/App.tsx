@@ -57,9 +57,9 @@ export default function App() {
 
   // Advanced Creative Personalization States
   const [userName, setUserName] = useState("Kashish");
-  const [userXp, setUserXp] = useState(30);
+  const [userXp, setUserXp] = useState(0);
   const [userLevel, setUserLevel] = useState(1);
-  const [userStreak, setUserStreak] = useState(3);
+  const [userStreak, setUserStreak] = useState(0);
   const [avatarTheme, setAvatarTheme] = useState<AvatarTheme>("core");
   const [avatarMood, setAvatarMood] = useState<AvatarMood>("neutral");
   const [isJarvisMode, setIsJarvisMode] = useState(false);
@@ -89,7 +89,7 @@ export default function App() {
     {
       id: "welcome-system",
       role: "assistant",
-      content: `### Welcome back, **Kashish**! 👋 \n\nI am configured and active in premium mode. Speak naturally, ask conceptual study summaries on any topic, run HTML/JS in my coding sandbox, or toggle continuous wakewords!\n\n**Try asking:** \n* "Explain Quantum Physics step-by-step with analogies." \n* "Translate 'I love futuristic assistants' to French." \n* "What's the weather today in Delhi?"`,
+      content: `### Hello! 👋 \n\nI'm your AI voice assistant. Type a message or use the microphone if your browser supports speech recognition.\n\n**Try asking:** \n* "Explain a topic step by step." \n* "Help me practise an interview." \n* "Translate a sentence into Hindi."`,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       suggestedQuestions: [
         "Explain quantum physics",
@@ -112,25 +112,10 @@ export default function App() {
   });
 
   // Smart capabilities data widgets
-  const [notes, setNotes] = useState<TaskNote[]>([
-    { id: "note-1", content: "Optimize Web Speech synthesis API buffer sizes", timestamp: "10:15 AM" },
-    { id: "note-2", content: "Analyze Gemini 3.5 Flash output response latency", timestamp: "10:20 AM" }
-  ]);
-  const [reminders, setReminders] = useState<Reminder[]>([
-    { id: "rem-1", content: "Check API key validation logs", time: "15:00", timestamp: "10:15 AM", completed: false },
-    { id: "rem-2", content: "Daily assistant sync-up", time: "11:30", timestamp: "10:15 AM", completed: true }
-  ]);
-  const [weather, setWeather] = useState<WeatherInfo | null>({
-    location: "San Francisco",
-    temp: 21,
-    condition: "Sunny Intervals",
-    humidity: 62,
-    windSpeed: 14
-  });
-  const [searches, setSearches] = useState<string[]>([
-    "Gemini 3.5 multi-modal standard audio input",
-    "Web Speech Synthesis custom voice configurations"
-  ]);
+  const [notes, setNotes] = useState<TaskNote[]>([]);
+  const [reminders, setReminders] = useState<Reminder[]>([]);
+  const [weather, setWeather] = useState<WeatherInfo | null>(null);
+  const [searches, setSearches] = useState<string[]>([]);
 
   // UI state controllers
   const [showConfigModal, setShowConfigModal] = useState(false);
