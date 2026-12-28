@@ -72,7 +72,7 @@ app.use((req, res, next) => {
 });
 
 // Safe deployment diagnostic: reports configuration presence only, never secret values.
-app.get("/api/health", (_req, res) => {
+app.get("/api/chat", (_req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.json({
     status: "ok",
